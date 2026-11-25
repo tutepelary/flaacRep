@@ -39,11 +39,15 @@ BOTONES = {
 }
 
 C_NEGRO  = (0,   0,   0)
-C_BLANCO = (255, 255, 255)
-C_VERDE  = (0,   230, 100)
-C_CYAN   = (0,   200, 220)
-C_GRIS   = (80,  80,  80)
-C_GRIS2  = (30,  30,  30)
+C_BLANCO = (200, 200, 200)
+C_VERDE  = (0,   190, 85)
+C_CYAN   = (0,   165, 185)
+C_GRIS   = (70,  70,  70)
+C_GRIS2  = (14,  14,  14)
+
+# Carátula: "ascii" (letras a color sobre fondo tenue) o "imagen" (la portada real, oscurecida)
+MODO_CARATULA = "ascii"
+BRILLO_CARATULA = 0.85       # 1.0 = original, menos = más oscura
 
 INFO_H = 130                 # alto del panel inferior de información
 PASOS_MAX = 20
@@ -179,15 +183,19 @@ def extraer_caratula(ruta):
     return None
 
 # ─────────────────────────────────────────
-# ASCII ART EN COLOR (se genera una vez por canción)
+# PORTADA (ASCII a color o imagen real)
 # ─────────────────────────────────────────
-ASCII_CHARS = '$@B%8&WM#*oahkbdpqwmZO0QLCJUYXzcvunxrjft/\\|()1{}[]?-_+~<>i!lI;:,"^`\'. '[::-1]
+PORTADA_MODO = "ascii"       # "ascii" = arte ASCII a color | "imagen" = carátula real
+RAMPA = " .:-=+*#%@"         # de oscuro a claro
 CHAR_W, CHAR_H = 6, 12
 ASCII_W = WIDTH // CHAR_W
 ASCII_H = (HEIGHT - INFO_H) // CHAR_H
 
+def _realzar(c, factor=1.3, extra=40):
+    return tuple(min(255, int(v * factor + extra)) for v in c)
+
 def construir_portada(ruta):
-    """Devuelve imagen PIL de WIDTH x (HEIGHT-INFO_H) con la carátula en ASCII."""
+    """Devuelve imagen PIL de WIDTH x (HEIGHT-INFO_H) con la portada."""
     alto_img = HEIGHT - INFO_H
     canvas = Image.new("RGB", (WIDTH, alto_img), C_NEGRO)
     draw = ImageDraw.Draw(canvas)
@@ -201,19 +209,31 @@ def construir_portada(ruta):
         lado = min(w, h)
         img = img.convert("RGB").crop(((w - lado) // 2, (h - lado) // 2,
                                        (w + lado) // 2, (h + lado) // 2))
+
+        if PORTADA_MODO == "imagen":
+            lado_px = min(WIDTH, alto_img)
+            real = img.resize((lado_px, lado_px), Image.LANCZOS)
+            canvas.paste(real, ((WIDTH - lado_px) // 2, (alto_img - lado_px) // 2))
+            return canvas
+
         color = img.resize((ASCII_W, ASCII_H), Image.LANCZOS)
+        color = ImageEnhance.Color(color).enhance(1.4)       # más saturación
+        color = ImageEnhance.Contrast(color).enhance(1.2)
         gris = color.convert("L")
-        gris = ImageEnhance.Contrast(gris).enhance(1.5)
-        gris = ImageOps.equalize(gris)
-        n = len(ASCII_CHARS) - 1
+        n = len(RAMPA) - 1
         for y in range(ASCII_H):
             for x in range(ASCII_W):
-                ch = ASCII_CHARS[int(gris.getpixel((x, y)) / 255 * n)]
+                c = color.getpixel((x, y))
+                lum = gris.getpixel((x, y))
+                px, py = x * CHAR_W, y * CHAR_H
+                # fondo tenue del mismo color: da forma y color a la imagen
+                fondo = tuple(int(v * 0.35) for v in c)
+                draw.rectangle([px, py, px + CHAR_W - 1, py + CHAR_H - 1], fill=fondo)
+                ch = RAMPA[int(lum / 255 * n)]
                 if ch != " ":
-                    draw.text((x * CHAR_W, y * CHAR_H), ch, font=fnt_small,
-                              fill=color.getpixel((x, y)))
+                    draw.text((px, py), ch, font=fnt_small, fill=_realzar(c))
     except Exception as e:
-        print("Error ASCII:", e)
+        print("Error portada:", e)
     return canvas
 
 _cache = {"ruta": None, "portada": None}

@@ -27,7 +27,8 @@ HEIGHT = 480
 
 SPI_HZ    = 32_000_000   # si ves basura en pantalla, baja a 24_000_000 o 16_000_000
 MADCTL    = 0x48         # orientación + orden de color. Si rojo/azul salen invertidos prueba 0x40
-INVERSION = True         # si los colores salen "negativos", ponlo en False
+BRILLO    = 60           # retroiluminación 0-100 (menos = más oscuro)
+INVERSION = False        # si los colores salen "negativos" (fondo blanco), ponlo en False; si salen pálidos, True
 
 # ─────────────────────────────────────────
 # INIT HARDWARE
@@ -36,7 +37,12 @@ GPIO.setwarnings(False)
 GPIO.setmode(GPIO.BCM)
 for _pin in (PIN_BL, PIN_DC, PIN_RST):
     GPIO.setup(_pin, GPIO.OUT)
-GPIO.output(PIN_BL, GPIO.HIGH)
+_pwm = GPIO.PWM(PIN_BL, 1000)
+_pwm.start(BRILLO)
+
+def set_brillo(pct):
+    """Cambia el brillo de la pantalla (0-100)."""
+    _pwm.ChangeDutyCycle(max(0, min(100, pct)))
 
 spi = spidev.SpiDev()
 spi.open(0, 0)
@@ -147,6 +153,7 @@ def imagen_a_region(img, x0, y0):
     _write_pixels(_rgb565_bytes(img))
 
 def cleanup():
+    _pwm.stop()
     GPIO.output(PIN_BL, GPIO.LOW)
     spi.close()
     GPIO.cleanup()
