@@ -4,8 +4,12 @@ Reproductor FLAC para Raspberry Pi Zero 2 W
 Pantalla ST7796S (SPI) + teclado por SSH.
 """
 import os
+import sys
+import tty
 import glob
 import time
+import select
+import termios
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -48,7 +52,9 @@ fnt_big   = cargar_fuente(20)
 estado = {
     "pantalla":         "albumes",   # albumes | canciones | reproduciendo
     "album_idx":        0,           # álbum seleccionado en la lista
+    "sel_cancion":      0,           # canción seleccionada en la lista
     "scroll_albumes":   0,
+    "scroll_canciones": 0,
     "redibujar":        True,        # redibujo completo
     "salir":            False,
 }
@@ -105,6 +111,53 @@ def dibujar():
             f"ALBUMES ({len(nombres_albumes)})", nombres_albumes,
             estado["album_idx"], estado["scroll_albumes"])
         imagen_a_pantalla(canvas)
+    elif p == "canciones":
+        album = nombres_albumes[estado["album_idx"]]
+        nombres_c = [os.path.splitext(os.path.basename(r))[0] for r in albumes[album]]
+        canvas, estado["scroll_canciones"] = render_lista(
+            album[:28], nombres_c, estado["sel_cancion"], estado["scroll_canciones"])
+        imagen_a_pantalla(canvas)
+
+# ─────────────────────────────────────────
+# ACCIONES (teclado y botones comparten esto)
+# ─────────────────────────────────────────
+def accion(a):
+    p = estado["pantalla"]
+
+    if a in ("arriba", "abajo"):
+        d = -1 if a == "arriba" else 1
+        if p == "albumes":
+            estado["album_idx"] = min(len(nombres_albumes) - 1, max(0, estado["album_idx"] + d))
+            estado["redibujar"] = True
+        elif p == "canciones":
+            n = len(albumes[nombres_albumes[estado["album_idx"]]])
+            estado["sel_cancion"] = min(n - 1, max(0, estado["sel_cancion"] + d))
+            estado["redibujar"] = True
+
+    elif a == "aceptar":
+        if p == "albumes":
+            estado["sel_cancion"] = 0
+            estado["scroll_canciones"] = 0
+            estado["pantalla"] = "canciones"
+            estado["redibujar"] = True
+
+    elif a == "atras":
+        if p == "canciones":
+            estado["pantalla"] = "albumes"
+            estado["redibujar"] = True
+
+    elif a == "salir":
+        estado["salir"] = True
+
+TECLAS = {
+    'w': "arriba", 's': "abajo", '\n': "aceptar", '\r': "aceptar",
+    'b': "atras", 'q': "salir",
+}
+
+def leer_teclado():
+    if sys.stdin.isatty() and select.select([sys.stdin], [], [], 0)[0]:
+        return TECLAS.get(sys.stdin.read(1))
+    return None
 
 # ─────────────────────────────────────────
 # MAIN
@@ -116,9 +169,14 @@ def main():
 
     init()
     fill(rgb(0, 0, 0))
-    print("Reproductor iniciado — Ctrl+C para salir")
+    print("Reproductor iniciado — W/S navegar, Enter aceptar, B volver, Q salir")
 
     while not estado["salir"]:
+        # Entradas
+        a = leer_teclado()
+        if a:
+            accion(a)
+
         # Dibujo
         if estado["redibujar"]:
             estado["redibujar"] = False
@@ -127,11 +185,17 @@ def main():
         time.sleep(0.02)
 
 if __name__ == "__main__":
+    fd = sys.stdin.fileno() if sys.stdin.isatty() else None
+    ajustes_term = termios.tcgetattr(fd) if fd is not None else None
     try:
+        if fd is not None:
+            tty.setcbreak(fd)
         main()
     except KeyboardInterrupt:
         print("\nCerrando...")
     finally:
+        if ajustes_term is not None:
+            termios.tcsetattr(fd, termios.TCSADRAIN, ajustes_term)
         try:
             fill(rgb(0, 0, 0))
         except Exception:
