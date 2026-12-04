@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Reproductor FLAC para Raspberry Pi Zero 2 W
-Pantalla ST7796S (SPI) + DAC PCM5102 (I2S) + teclado por SSH.
+Pantalla ST7796S (SPI) + DAC PCM5102 (I2S) + botones GPIO / teclado por SSH.
 """
 import os
 import io
@@ -16,6 +16,7 @@ import termios
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageOps
 from mutagen import File
 import mpv
+import RPi.GPIO as GPIO
 
 from pantalla import (init, imagen_a_pantalla, imagen_a_region, fill, rgb,
                       cleanup, WIDTH, HEIGHT)
@@ -26,6 +27,16 @@ from pantalla import (init, imagen_a_pantalla, imagen_a_region, fill, rgb,
 CARPETA_MUSICA = "/home/tute/musica/MusicFlac"
 AUDIO_DEVICE   = "alsa/hw:CARD=sndrpihifiberry,DEV=0"   # revisa con: aplay -L
 FORMATOS       = ('.flac', '.mp3', '.wav', '.aiff', '.ogg', '.m4a')
+
+# Botones (BCM) según esquemático
+BOTONES = {
+    17: "arriba",
+    27: "abajo",
+    22: "izq",
+    23: "der",
+    25: "aceptar",
+    24: "atras",
+}
 
 C_NEGRO  = (0,   0,   0)
 C_BLANCO = (200, 200, 200)
@@ -419,6 +430,12 @@ def main():
         print(f"No se encontró música en {CARPETA_MUSICA}")
         return
 
+    GPIO.setwarnings(False)
+    GPIO.setmode(GPIO.BCM)
+    for pin in BOTONES:
+        GPIO.setup(pin, GPIO.IN, pull_up_down=GPIO.PUD_UP)
+    ultimo_boton = {pin: 0 for pin in BOTONES}
+
     init()
     fill(rgb(0, 0, 0))
     print("Reproductor iniciado — W/S navegar, Enter aceptar, B volver, A/D anterior/siguiente, +/- volumen, Espacio pausa, Q salir")
@@ -436,6 +453,10 @@ def main():
         a = leer_teclado()
         if a:
             accion(a)
+        for pin, nombre in BOTONES.items():
+            if not GPIO.input(pin) and ahora - ultimo_boton[pin] > 0.2:
+                ultimo_boton[pin] = ahora
+                accion(nombre)
 
         # Dibujo
         if estado["redibujar"]:
