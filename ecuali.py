@@ -1,6 +1,7 @@
 import sys
 import numpy
 import matplotlib.pyplot
+import matplotlib.widgets
 import matplotlib.animation
 import scipy.signal
 import scipy.io.wavfile
@@ -66,8 +67,35 @@ def procesar(salida, frames, tiempo, estado):
     original = x
     procesada = y
 
+# Curva
+frecs = numpy.logspace(1.3, 4.3, 200)
+r = scipy.signal.sosfreqz(pasaBajas, worN=frecs, fs=fs)
+hBajas = r[1]
+r = scipy.signal.sosfreqz(pasaAltas, worN=frecs, fs=fs)
+hAltas = r[1]
+hMedios = 1 - hBajas - hAltas
+
+def curva():
+    h = gBajos * hBajas + gMedios * hMedios + gAltos * hAltas
+    return 20 * numpy.log10(numpy.abs(h))
+
 # Ventana
 fig = matplotlib.pyplot.figure("Ecualizador", figsize=(10, 7.5))
+
+axCurva = fig.add_axes([0.08, 0.54, 0.52, 0.25])
+axCurva.set_xscale("log")
+axCurva.set_ylim(-15, 15)
+axCurva.set_title("Curva del ecualizador")
+axCurva.set_xlabel("Frecuencia (Hz)")
+axCurva.set_ylabel("dB")
+axCurva.grid(True)
+lista = axCurva.plot(frecs, curva(), color="red")
+lineaCurva = lista[0]
+
+sliderBajos = matplotlib.widgets.Slider(fig.add_axes([0.68, 0.54, 0.03, 0.25]), "Bajos", -12, 12, valinit=0, orientation="vertical")
+sliderMedios = matplotlib.widgets.Slider(fig.add_axes([0.76, 0.54, 0.03, 0.25]), "Medios", -12, 12, valinit=0, orientation="vertical")
+sliderAltos = matplotlib.widgets.Slider(fig.add_axes([0.84, 0.54, 0.03, 0.25]), "Altos", -12, 12, valinit=0, orientation="vertical")
+sliderVolumen = matplotlib.widgets.Slider(fig.add_axes([0.92, 0.54, 0.03, 0.25]), "Vol", 0, 100, valinit=80, valstep=1, orientation="vertical")
 
 axSenal = fig.add_axes([0.08, 0.05, 0.84, 0.38])
 axSenal.set_ylim(-1, 1)
@@ -76,6 +104,30 @@ lista = axSenal.plot(original, color="black")
 lineaOriginal = lista[0]
 lista = axSenal.plot(procesada, color="red")
 lineaProcesada = lista[0]
+
+# Controles
+def moverSliders(valor):
+    global gBajos, gMedios, gAltos, volumen, compensa
+    gBajos = 10 ** (sliderBajos.val / 20)
+    gMedios = 10 ** (sliderMedios.val / 20)
+    gAltos = 10 ** (sliderAltos.val / 20)
+    volumen = sliderVolumen.val / 100
+
+    mayor = gBajos
+    if gMedios > mayor:
+        mayor = gMedios
+    if gAltos > mayor:
+        mayor = gAltos
+    if mayor < 1:
+        mayor = 1
+    compensa = 1 / mayor
+
+    lineaCurva.set_ydata(curva())
+
+sliderBajos.on_changed(moverSliders)
+sliderMedios.on_changed(moverSliders)
+sliderAltos.on_changed(moverSliders)
+sliderVolumen.on_changed(moverSliders)
 
 # Actualizar pantalla
 def actualizar(n):
