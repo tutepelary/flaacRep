@@ -93,6 +93,14 @@ def fill(color):
     set_window(0, 0, WIDTH - 1, HEIGHT - 1)
     _write_pixels(bytes(color) * (WIDTH * HEIGHT))
 
+def rect(x0, y0, x1, y1, color):
+    set_window(x0, y0, x1, y1)
+    _write_pixels(bytes(color) * ((x1 - x0 + 1) * (y1 - y0 + 1)))
+
+def pixel(x, y, color):
+    set_window(x, y, x, y)
+    _write_pixels(bytes(color))
+
 def cleanup():
     _pwm.stop()
     GPIO.output(PIN_BL, GPIO.LOW)
@@ -107,6 +115,13 @@ if __name__ == "__main__":
     print("Verde");   fill(rgb(0, 255, 0));     time.sleep(1)
     print("Azul");    fill(rgb(0, 0, 255));     time.sleep(1)
     print("Blanco");  fill(rgb(255, 255, 255)); time.sleep(1)
+
+    fill(rgb(0, 0, 0))
+    rect(10,  10,  150, 150, rgb(255, 0,   0))
+    rect(160, 10,  310, 150, rgb(0,   255, 0))
+    rect(10,  160, 150, 310, rgb(0,   0,   255))
+    rect(160, 160, 310, 310, rgb(255, 255, 0))
+    time.sleep(3)
 
     print("Driver OK")
     fill(rgb(0, 0, 0))
