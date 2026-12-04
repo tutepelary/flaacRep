@@ -1,5 +1,7 @@
 import sys
 import numpy
+import matplotlib.pyplot
+import matplotlib.animation
 import scipy.signal
 import scipy.io.wavfile
 import sounddevice
@@ -32,9 +34,12 @@ gAltos = 1.0
 volumen = 0.8
 compensa = 1.0
 
+original = numpy.zeros(bloque)
+procesada = numpy.zeros(bloque)
+
 # Procesar audio
 def procesar(salida, frames, tiempo, estado):
-    global posicion, memBajas, memAltas
+    global posicion, memBajas, memAltas, original, procesada
 
     if posicion + frames > total:
         salida.fill(0)
@@ -58,9 +63,29 @@ def procesar(salida, frames, tiempo, estado):
 
     salida[:, 0] = y
     posicion = posicion + frames
+    original = x
+    procesada = y
+
+# Ventana
+fig = matplotlib.pyplot.figure("Ecualizador", figsize=(10, 7.5))
+
+axSenal = fig.add_axes([0.08, 0.05, 0.84, 0.38])
+axSenal.set_ylim(-1, 1)
+axSenal.set_title("Senal: original (negro) y procesada (rojo)")
+lista = axSenal.plot(original, color="black")
+lineaOriginal = lista[0]
+lista = axSenal.plot(procesada, color="red")
+lineaProcesada = lista[0]
+
+# Actualizar pantalla
+def actualizar(n):
+    lineaOriginal.set_ydata(original)
+    lineaProcesada.set_ydata(procesada)
+    return [lineaOriginal, lineaProcesada]
 
 # Arrancar
 salidaAudio = sounddevice.OutputStream(samplerate=fs, channels=1, blocksize=bloque, callback=procesar, latency="high")
 salidaAudio.start()
-input("Presiona Enter para salir")
+animacion = matplotlib.animation.FuncAnimation(fig, actualizar, interval=50, blit=True, cache_frame_data=False)
+matplotlib.pyplot.show()
 salidaAudio.stop()
