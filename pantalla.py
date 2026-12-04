@@ -76,6 +76,23 @@ def init():
     cmd(0x21 if INVERSION else 0x20)
     cmd(0x29); time.sleep(0.05)              # Display on
 
+def set_window(x0, y0, x1, y1):
+    cmd(0x2A); data([x0 >> 8, x0 & 0xFF, x1 >> 8, x1 & 0xFF])
+    cmd(0x2B); data([y0 >> 8, y0 & 0xFF, y1 >> 8, y1 & 0xFF])
+    cmd(0x2C)
+
+def _write_pixels(buf):
+    GPIO.output(PIN_DC, GPIO.HIGH)
+    spi.writebytes2(buf)
+
+def rgb(r, g, b):
+    c = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+    return [c >> 8, c & 0xFF]
+
+def fill(color):
+    set_window(0, 0, WIDTH - 1, HEIGHT - 1)
+    _write_pixels(bytes(color) * (WIDTH * HEIGHT))
+
 def cleanup():
     _pwm.stop()
     GPIO.output(PIN_BL, GPIO.LOW)
@@ -85,7 +102,12 @@ def cleanup():
 if __name__ == "__main__":
     init()
 
-    time.sleep(3)
+    print("Negro");   fill(rgb(0, 0, 0));       time.sleep(1)
+    print("Rojo");    fill(rgb(255, 0, 0));     time.sleep(1)
+    print("Verde");   fill(rgb(0, 255, 0));     time.sleep(1)
+    print("Azul");    fill(rgb(0, 0, 255));     time.sleep(1)
+    print("Blanco");  fill(rgb(255, 255, 255)); time.sleep(1)
 
     print("Driver OK")
+    fill(rgb(0, 0, 0))
     cleanup()
