@@ -17,7 +17,9 @@ WIDTH  = 320
 HEIGHT = 480
 
 SPI_HZ    = 32_000_000   # si ves basura en pantalla, baja a 24_000_000 o 16_000_000
+MADCTL    = 0x48         # si rojo y azul salen invertidos prueba 0x40
 BRILLO    = 60           # retroiluminación 0-100
+INVERSION = False        # True si los colores salen pálidos
 
 GPIO.setwarnings(False)
 GPIO.setmode(GPIO.BCM)
@@ -34,6 +36,46 @@ spi.open(0, 0)
 spi.max_speed_hz = SPI_HZ
 spi.mode = 0
 
+def cmd(c):
+    GPIO.output(PIN_DC, GPIO.LOW)
+    spi.writebytes2(bytes([c]))
+
+def data(d):
+    GPIO.output(PIN_DC, GPIO.HIGH)
+    if isinstance(d, int):
+        d = [d]
+    spi.writebytes2(bytes(d))
+
+def reset():
+    GPIO.output(PIN_RST, GPIO.HIGH); time.sleep(0.1)
+    GPIO.output(PIN_RST, GPIO.LOW);  time.sleep(0.1)
+    GPIO.output(PIN_RST, GPIO.HIGH); time.sleep(0.2)
+
+def init():
+    reset()
+    cmd(0x01); time.sleep(0.15)              # Software reset
+    cmd(0x11); time.sleep(0.12)              # Sleep out
+    cmd(0xF0); data(0xC3)                    # Habilitar comandos extendidos
+    cmd(0xF0); data(0x96)
+    cmd(0x36); data(MADCTL)                  # Orientación / BGR
+    cmd(0x3A); data(0x55)                    # 16 bit RGB565
+    cmd(0xB4); data(0x01)
+    cmd(0xB6); data([0x80, 0x02, 0x3B])
+    cmd(0xE8); data([0x40, 0x8A, 0x00, 0x00, 0x29, 0x19, 0xA5, 0x33])
+    cmd(0xC1); data(0x06)
+    cmd(0xC2); data(0xA7)
+    cmd(0xC5); data(0x18); time.sleep(0.12)
+    cmd(0xE0); data([0xF0, 0x09, 0x0B, 0x06, 0x04, 0x15, 0x2F,
+                     0x54, 0x42, 0x3C, 0x17, 0x14, 0x18, 0x1B])  # Gamma +
+    cmd(0xE1); data([0xE0, 0x09, 0x0B, 0x06, 0x04, 0x03, 0x2B,
+                     0x43, 0x42, 0x3B, 0x16, 0x14, 0x17, 0x1B])  # Gamma -
+    time.sleep(0.12)
+    cmd(0xF0); data(0x3C)                    # Deshabilitar comandos extendidos
+    cmd(0xF0); data(0x69)
+    time.sleep(0.12)
+    cmd(0x21 if INVERSION else 0x20)
+    cmd(0x29); time.sleep(0.05)              # Display on
+
 def cleanup():
     _pwm.stop()
     GPIO.output(PIN_BL, GPIO.LOW)
@@ -41,6 +83,8 @@ def cleanup():
     GPIO.cleanup()
 
 if __name__ == "__main__":
+    init()
+
     time.sleep(3)
 
     print("Driver OK")
