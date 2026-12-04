@@ -9,6 +9,11 @@ import time
 import spidev
 import RPi.GPIO as GPIO
 
+try:
+    import numpy as np
+except ImportError:
+    np = None
+
 PIN_BL  = 12
 PIN_DC  = 4
 PIN_RST = 16
@@ -100,6 +105,31 @@ def rect(x0, y0, x1, y1, color):
 def pixel(x, y, color):
     set_window(x, y, x, y)
     _write_pixels(bytes(color))
+
+def _rgb565_bytes(img):
+    if np is not None:
+        a = np.asarray(img, dtype=np.uint16)
+        c = ((a[:, :, 0] & 0xF8) << 8) | ((a[:, :, 1] & 0xFC) << 3) | (a[:, :, 2] >> 3)
+        return c.astype(">u2").tobytes()
+    buf = bytearray()  # sin numpy (más lento)
+    for r, g, b in img.getdata():
+        c = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+        buf.append(c >> 8)
+        buf.append(c & 0xFF)
+    return bytes(buf)
+
+def imagen_a_pantalla(img):
+    img = img.convert("RGB")
+    if img.size != (WIDTH, HEIGHT):
+        img = img.resize((WIDTH, HEIGHT))
+    set_window(0, 0, WIDTH - 1, HEIGHT - 1)
+    _write_pixels(_rgb565_bytes(img))
+
+def imagen_a_region(img, x0, y0):
+    img = img.convert("RGB")
+    w, h = img.size
+    set_window(x0, y0, x0 + w - 1, y0 + h - 1)
+    _write_pixels(_rgb565_bytes(img))
 
 def cleanup():
     _pwm.stop()
