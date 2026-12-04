@@ -12,6 +12,7 @@ import select
 import termios
 
 from PIL import Image, ImageDraw, ImageFont
+import mpv
 
 from pantalla import (init, imagen_a_pantalla, fill, rgb,
                       cleanup, WIDTH, HEIGHT)
@@ -53,9 +54,13 @@ estado = {
     "pantalla":         "albumes",   # albumes | canciones | reproduciendo
     "album_idx":        0,           # álbum seleccionado en la lista
     "sel_cancion":      0,           # canción seleccionada en la lista
+    "album_actual":     None,        # álbum que suena
+    "cancion_idx":      0,           # canción que suena
+    "reproduciendo":    False,
     "scroll_albumes":   0,
     "scroll_canciones": 0,
     "redibujar":        True,        # redibujo completo
+    "fin_pista":        False,
     "salir":            False,
 }
 
@@ -73,6 +78,20 @@ def cargar_albumes():
 
 albumes         = cargar_albumes()
 nombres_albumes = list(albumes.keys())
+
+# ─────────────────────────────────────────
+# AUDIO
+# ─────────────────────────────────────────
+player = mpv.MPV(vid="no")
+
+@player.event_callback('end-file')
+def _end_file(evento):
+    try:
+        razon = str(evento.as_dict().get('reason', '')).lower()
+    except Exception:
+        razon = ''
+    if 'eof' in razon:
+        estado["fin_pista"] = True
 
 # ─────────────────────────────────────────
 # RENDER
@@ -119,6 +138,25 @@ def dibujar():
         imagen_a_pantalla(canvas)
 
 # ─────────────────────────────────────────
+# REPRODUCCIÓN
+# ─────────────────────────────────────────
+def reproducir_cancion(album, idx):
+    estado["album_actual"]  = album
+    estado["cancion_idx"]   = idx
+    estado["reproduciendo"] = True
+    estado["fin_pista"]     = False
+    player.pause = False
+    player.play(albumes[album][idx])
+
+def siguiente():
+    album = estado["album_actual"]
+    reproducir_cancion(album, (estado["cancion_idx"] + 1) % len(albumes[album]))
+
+def pausa():
+    estado["reproduciendo"] = not estado["reproduciendo"]
+    player.pause = not estado["reproduciendo"]
+
+# ─────────────────────────────────────────
 # ACCIONES (teclado y botones comparten esto)
 # ─────────────────────────────────────────
 def accion(a):
@@ -140,18 +178,23 @@ def accion(a):
             estado["scroll_canciones"] = 0
             estado["pantalla"] = "canciones"
             estado["redibujar"] = True
+        elif p == "canciones":
+            reproducir_cancion(nombres_albumes[estado["album_idx"]], estado["sel_cancion"])
 
     elif a == "atras":
         if p == "canciones":
             estado["pantalla"] = "albumes"
             estado["redibujar"] = True
 
+    elif a == "pausa" and estado["album_actual"]:
+        pausa()
     elif a == "salir":
         estado["salir"] = True
 
 TECLAS = {
     'w': "arriba", 's': "abajo", '\n': "aceptar", '\r': "aceptar",
-    'b': "atras", 'q': "salir",
+    'b': "atras",
+    ' ': "pausa", 'q': "salir",
 }
 
 def leer_teclado():
@@ -169,9 +212,14 @@ def main():
 
     init()
     fill(rgb(0, 0, 0))
-    print("Reproductor iniciado — W/S navegar, Enter aceptar, B volver, Q salir")
+    print("Reproductor iniciado — W/S navegar, Enter aceptar, B volver, Espacio pausa, Q salir")
 
     while not estado["salir"]:
+        # Auto avance al terminar la pista
+        if estado["fin_pista"] and estado["album_actual"]:
+            estado["fin_pista"] = False
+            siguiente()
+
         # Entradas
         a = leer_teclado()
         if a:
@@ -196,6 +244,10 @@ if __name__ == "__main__":
     finally:
         if ajustes_term is not None:
             termios.tcsetattr(fd, termios.TCSADRAIN, ajustes_term)
+        try:
+            player.terminate()
+        except Exception:
+            pass
         try:
             fill(rgb(0, 0, 0))
         except Exception:
