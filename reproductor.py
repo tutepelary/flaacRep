@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Reproductor FLAC para Raspberry Pi Zero 2 W
-Pantalla ST7796S (SPI) + teclado por SSH.
+Pantalla ST7796S (SPI) + DAC PCM5102 (I2S) + teclado por SSH.
 """
 import os
 import sys
@@ -21,6 +21,7 @@ from pantalla import (init, imagen_a_pantalla, fill, rgb,
 # CONFIGURACIÓN
 # ─────────────────────────────────────────
 CARPETA_MUSICA = "/home/tute/musica/MusicFlac"
+AUDIO_DEVICE   = "alsa/hw:CARD=sndrpihifiberry,DEV=0"   # revisa con: aplay -L
 FORMATOS       = ('.flac', '.mp3', '.wav', '.aiff', '.ogg', '.m4a')
 
 C_NEGRO  = (0,   0,   0)
@@ -82,7 +83,8 @@ nombres_albumes = list(albumes.keys())
 # ─────────────────────────────────────────
 # AUDIO
 # ─────────────────────────────────────────
-player = mpv.MPV(vid="no")
+player = mpv.MPV(ao="alsa", audio_device=AUDIO_DEVICE,
+                 gapless_audio=True, vid="no")
 
 @player.event_callback('end-file')
 def _end_file(evento):
