@@ -4,6 +4,7 @@ Reproductor FLAC para Raspberry Pi Zero 2 W
 Pantalla ST7796S (SPI) + DAC PCM5102 (I2S) + teclado por SSH.
 """
 import os
+import io
 import sys
 import tty
 import glob
@@ -12,7 +13,7 @@ import math
 import select
 import termios
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageOps
 from mutagen import File
 import mpv
 
@@ -32,6 +33,10 @@ C_VERDE  = (0,   190, 85)
 C_CYAN   = (0,   165, 185)
 C_GRIS   = (70,  70,  70)
 C_GRIS2  = (14,  14,  14)
+
+# Carátula: "ascii" (letras a color sobre fondo tenue) o "imagen" (la portada real, oscurecida)
+MODO_CARATULA = "ascii"
+BRILLO_CARATULA = 0.85       # 1.0 = original, menos = más oscura
 
 INFO_H = 130                 # alto del panel inferior de información
 PASOS_MAX = 20
@@ -121,7 +126,7 @@ def tiempo_actual():
         return 0, 0
 
 # ─────────────────────────────────────────
-# METADATA
+# METADATA Y CARÁTULA
 # ─────────────────────────────────────────
 def get_metadata(ruta):
     titulo = os.path.splitext(os.path.basename(ruta))[0]
@@ -135,6 +140,98 @@ def get_metadata(ruta):
     except Exception:
         pass
     return titulo, artista, album
+
+def extraer_caratula(ruta):
+    try:
+        f = File(ruta)
+        datos = None
+        if f is not None:
+            if hasattr(f, "pictures") and f.pictures:           # FLAC
+                datos = f.pictures[0].data
+            elif f.tags:
+                for k in f.tags.keys():                         # MP3 (APIC)
+                    if str(k).startswith("APIC"):
+                        datos = f.tags[k].data
+                        break
+                if datos is None and "covr" in f.tags:          # M4A
+                    datos = bytes(f.tags["covr"][0])
+        if datos:
+            return Image.open(io.BytesIO(datos))
+    except Exception as e:
+        print("Carátula embebida:", e)
+    # Imagen suelta en la carpeta
+    carpeta = os.path.dirname(ruta)
+    for nombre in ("cover", "folder", "front", "album"):
+        for ext in ("jpg", "jpeg", "png"):
+            p = os.path.join(carpeta, f"{nombre}.{ext}")
+            if os.path.exists(p):
+                try:
+                    return Image.open(p)
+                except Exception:
+                    pass
+    return None
+
+# ─────────────────────────────────────────
+# PORTADA (ASCII a color o imagen real)
+# ─────────────────────────────────────────
+PORTADA_MODO = "ascii"       # "ascii" = arte ASCII a color | "imagen" = carátula real
+RAMPA = " .:-=+*#%@"         # de oscuro a claro
+CHAR_W, CHAR_H = 6, 12
+ASCII_W = WIDTH // CHAR_W
+ASCII_H = (HEIGHT - INFO_H) // CHAR_H
+
+def _realzar(c, factor=1.3, extra=40):
+    return tuple(min(255, int(v * factor + extra)) for v in c)
+
+def construir_portada(ruta):
+    """Devuelve imagen PIL de WIDTH x (HEIGHT-INFO_H) con la portada."""
+    alto_img = HEIGHT - INFO_H
+    canvas = Image.new("RGB", (WIDTH, alto_img), C_NEGRO)
+    draw = ImageDraw.Draw(canvas)
+    img = extraer_caratula(ruta)
+
+    if img is None:
+        draw.text((WIDTH // 2 - 50, alto_img // 2), "SIN CARATULA", font=fnt_med, fill=C_GRIS)
+        return canvas
+    try:
+        w, h = img.size
+        lado = min(w, h)
+        img = img.convert("RGB").crop(((w - lado) // 2, (h - lado) // 2,
+                                       (w + lado) // 2, (h + lado) // 2))
+
+        if PORTADA_MODO == "imagen":
+            lado_px = min(WIDTH, alto_img)
+            real = img.resize((lado_px, lado_px), Image.LANCZOS)
+            canvas.paste(real, ((WIDTH - lado_px) // 2, (alto_img - lado_px) // 2))
+            return canvas
+
+        color = img.resize((ASCII_W, ASCII_H), Image.LANCZOS)
+        color = ImageEnhance.Color(color).enhance(1.4)       # más saturación
+        color = ImageEnhance.Contrast(color).enhance(1.2)
+        gris = color.convert("L")
+        n = len(RAMPA) - 1
+        for y in range(ASCII_H):
+            for x in range(ASCII_W):
+                c = color.getpixel((x, y))
+                lum = gris.getpixel((x, y))
+                px, py = x * CHAR_W, y * CHAR_H
+                # fondo tenue del mismo color: da forma y color a la imagen
+                fondo = tuple(int(v * 0.35) for v in c)
+                draw.rectangle([px, py, px + CHAR_W - 1, py + CHAR_H - 1], fill=fondo)
+                ch = RAMPA[int(lum / 255 * n)]
+                if ch != " ":
+                    draw.text((px, py), ch, font=fnt_small, fill=_realzar(c))
+    except Exception as e:
+        print("Error portada:", e)
+    return canvas
+
+_cache = {"ruta": None, "portada": None}
+
+def get_portada(ruta):
+    if _cache["ruta"] != ruta:
+        _cache["portada"] = construir_portada(ruta)
+        _cache["ruta"] = ruta
+    return _cache["portada"]
 
 # ─────────────────────────────────────────
 # RENDER
@@ -215,6 +312,7 @@ def dibujar():
     elif p == "reproduciendo":
         ruta = albumes[estado["album_actual"]][estado["cancion_idx"]]
         canvas = Image.new("RGB", (WIDTH, HEIGHT), C_NEGRO)
+        canvas.paste(get_portada(ruta), (0, 0))
         canvas.paste(render_info(ruta), (0, HEIGHT - INFO_H))
         imagen_a_pantalla(canvas)
 
