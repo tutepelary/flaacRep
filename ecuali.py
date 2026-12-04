@@ -15,5 +15,25 @@ maximo = numpy.max(numpy.abs(audio))
 audio = audio / maximo * 0.9
 total = len(audio)
 
-print("Frecuencia de muestreo:", fs)
-print("Duracion:", total / fs, "segundos")
+# Variables
+bloque = 4096
+posicion = 0
+
+# Procesar audio
+def procesar(salida, frames, tiempo, estado):
+    global posicion
+
+    if posicion + frames > total:
+        salida.fill(0)
+        return
+
+    x = audio[posicion : posicion + frames]
+
+    salida[:, 0] = x
+    posicion = posicion + frames
+
+# Arrancar
+salidaAudio = sounddevice.OutputStream(samplerate=fs, channels=1, blocksize=bloque, callback=procesar, latency="high")
+salidaAudio.start()
+input("Presiona Enter para salir")
+salidaAudio.stop()
