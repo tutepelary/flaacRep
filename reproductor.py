@@ -13,9 +13,10 @@ import select
 import termios
 
 from PIL import Image, ImageDraw, ImageFont
+from mutagen import File
 import mpv
 
-from pantalla import (init, imagen_a_pantalla, fill, rgb,
+from pantalla import (init, imagen_a_pantalla, imagen_a_region, fill, rgb,
                       cleanup, WIDTH, HEIGHT)
 
 # ─────────────────────────────────────────
@@ -32,6 +33,7 @@ C_CYAN   = (0,   165, 185)
 C_GRIS   = (70,  70,  70)
 C_GRIS2  = (14,  14,  14)
 
+INFO_H = 130                 # alto del panel inferior de información
 PASOS_MAX = 20
 
 # ─────────────────────────────────────────
@@ -65,6 +67,7 @@ estado = {
     "scroll_canciones": 0,
     "volumen":          14,
     "redibujar":        True,        # redibujo completo
+    "info_dirty":       False,       # solo panel de información
     "fin_pista":        False,
     "salir":            False,
 }
@@ -109,10 +112,66 @@ def _end_file(evento):
 def cambiar_volumen(delta):
     estado["volumen"] = min(PASOS_MAX, max(0, estado["volumen"] + delta))
     player.volume = paso_a_volumen(estado["volumen"])
+    estado["info_dirty"] = True
+
+def tiempo_actual():
+    try:
+        return (player.time_pos or 0), (player.duration or 0)
+    except Exception:
+        return 0, 0
+
+# ─────────────────────────────────────────
+# METADATA
+# ─────────────────────────────────────────
+def get_metadata(ruta):
+    titulo = os.path.splitext(os.path.basename(ruta))[0]
+    artista = album = "Desconocido"
+    try:
+        f = File(ruta, easy=True)
+        if f and f.tags:
+            titulo  = str(f.tags.get("title",  [titulo])[0])
+            artista = str(f.tags.get("artist", [artista])[0])
+            album   = str(f.tags.get("album",  [album])[0])
+    except Exception:
+        pass
+    return titulo, artista, album
 
 # ─────────────────────────────────────────
 # RENDER
 # ─────────────────────────────────────────
+def render_info(ruta):
+    """Panel inferior (WIDTH x INFO_H)."""
+    img = Image.new("RGB", (WIDTH, INFO_H), C_GRIS2)
+    draw = ImageDraw.Draw(img)
+    canciones = albumes[estado["album_actual"]]
+    titulo, artista, album_meta = get_metadata(ruta)
+    pos, dur = tiempo_actual()
+
+    pos_str = f"{int(pos // 60):02d}:{int(pos % 60):02d}"
+    dur_str = f"{int(dur // 60):02d}:{int(dur % 60):02d}"
+    ico = ">" if estado["reproduciendo"] else "||"
+
+    draw.line([0, 0, WIDTH, 0], fill=C_CYAN, width=1)
+    draw.text((6, 6),  titulo[:28],      font=fnt_big,   fill=C_VERDE)
+    draw.text((6, 30), artista[:35],     font=fnt_med,   fill=C_BLANCO)
+    draw.text((6, 50), album_meta[:35],  font=fnt_small, fill=C_GRIS)
+    draw.text((6, 66),
+              f"{ico}  {pos_str} / {dur_str}  |  Pista {estado['cancion_idx'] + 1}/{len(canciones)}",
+              font=fnt_small, fill=C_CYAN)
+
+    barra_w = WIDTH - 12
+    draw.rectangle([6, 82, 6 + barra_w, 88], fill=C_GRIS)
+    if dur > 0:
+        draw.rectangle([6, 82, 6 + int(pos / dur * barra_w), 88], fill=C_VERDE)
+
+    vol_w = int(estado["volumen"] / PASOS_MAX * (WIDTH - 60))
+    draw.text((6, 96), "VOL", font=fnt_small, fill=C_GRIS)
+    draw.rectangle([34, 98, 34 + WIDTH - 60, 104], fill=C_GRIS)
+    draw.rectangle([34, 98, 34 + vol_w, 104], fill=C_CYAN)
+    draw.text((WIDTH - 50, 96), f"{int(paso_a_volumen(estado['volumen']))}%",
+              font=fnt_small, fill=C_GRIS)
+    return img
+
 def render_lista(titulo_header, items, idx_sel, scroll):
     canvas = Image.new("RGB", (WIDTH, HEIGHT), C_NEGRO)
     draw = ImageDraw.Draw(canvas)
@@ -153,6 +212,15 @@ def dibujar():
         canvas, estado["scroll_canciones"] = render_lista(
             album[:28], nombres_c, estado["sel_cancion"], estado["scroll_canciones"])
         imagen_a_pantalla(canvas)
+    elif p == "reproduciendo":
+        ruta = albumes[estado["album_actual"]][estado["cancion_idx"]]
+        canvas = Image.new("RGB", (WIDTH, HEIGHT), C_NEGRO)
+        canvas.paste(render_info(ruta), (0, HEIGHT - INFO_H))
+        imagen_a_pantalla(canvas)
+
+def dibujar_info():
+    ruta = albumes[estado["album_actual"]][estado["cancion_idx"]]
+    imagen_a_region(render_info(ruta), 0, HEIGHT - INFO_H)
 
 # ─────────────────────────────────────────
 # REPRODUCCIÓN
@@ -161,7 +229,9 @@ def reproducir_cancion(album, idx):
     estado["album_actual"]  = album
     estado["cancion_idx"]   = idx
     estado["reproduciendo"] = True
+    estado["pantalla"]      = "reproduciendo"
     estado["fin_pista"]     = False
+    estado["redibujar"]     = True
     player.pause = False
     player.play(albumes[album][idx])
 
@@ -169,9 +239,18 @@ def siguiente():
     album = estado["album_actual"]
     reproducir_cancion(album, (estado["cancion_idx"] + 1) % len(albumes[album]))
 
+def anterior():
+    album = estado["album_actual"]
+    pos, _ = tiempo_actual()
+    if pos > 3:
+        player.seek(0, reference="absolute")
+    else:
+        reproducir_cancion(album, (estado["cancion_idx"] - 1) % len(albumes[album]))
+
 def pausa():
     estado["reproduciendo"] = not estado["reproduciendo"]
     player.pause = not estado["reproduciendo"]
+    estado["info_dirty"] = True
 
 # ─────────────────────────────────────────
 # ACCIONES (teclado y botones comparten esto)
@@ -188,6 +267,8 @@ def accion(a):
             n = len(albumes[nombres_albumes[estado["album_idx"]]])
             estado["sel_cancion"] = min(n - 1, max(0, estado["sel_cancion"] + d))
             estado["redibujar"] = True
+        elif p == "reproduciendo":
+            cambiar_volumen(-d)          # arriba = subir volumen
 
     elif a == "aceptar":
         if p == "albumes":
@@ -197,12 +278,21 @@ def accion(a):
             estado["redibujar"] = True
         elif p == "canciones":
             reproducir_cancion(nombres_albumes[estado["album_idx"]], estado["sel_cancion"])
+        elif p == "reproduciendo":
+            pausa()
 
     elif a == "atras":
         if p == "canciones":
             estado["pantalla"] = "albumes"
             estado["redibujar"] = True
+        elif p == "reproduciendo":
+            estado["pantalla"] = "canciones"
+            estado["redibujar"] = True
 
+    elif a == "der" and p == "reproduciendo":
+        siguiente()
+    elif a == "izq" and p == "reproduciendo":
+        anterior()
     elif a == "vol+":
         cambiar_volumen(+1)
     elif a == "vol-":
@@ -214,7 +304,7 @@ def accion(a):
 
 TECLAS = {
     'w': "arriba", 's': "abajo", '\n': "aceptar", '\r': "aceptar",
-    'b': "atras",
+    'b': "atras", 'a': "izq", 'd': "der",
     '+': "vol+", '-': "vol-", ' ': "pausa", 'q': "salir",
 }
 
@@ -233,9 +323,12 @@ def main():
 
     init()
     fill(rgb(0, 0, 0))
-    print("Reproductor iniciado — W/S navegar, Enter aceptar, B volver, +/- volumen, Espacio pausa, Q salir")
+    print("Reproductor iniciado — W/S navegar, Enter aceptar, B volver, A/D anterior/siguiente, +/- volumen, Espacio pausa, Q salir")
 
+    ultimo_info = 0
     while not estado["salir"]:
+        ahora = time.time()
+
         # Auto avance al terminar la pista
         if estado["fin_pista"] and estado["album_actual"]:
             estado["fin_pista"] = False
@@ -249,7 +342,14 @@ def main():
         # Dibujo
         if estado["redibujar"]:
             estado["redibujar"] = False
+            estado["info_dirty"] = False
             dibujar()
+            ultimo_info = time.time()
+        elif estado["pantalla"] == "reproduciendo" and (
+                estado["info_dirty"] or ahora - ultimo_info >= 1.0):
+            estado["info_dirty"] = False
+            dibujar_info()
+            ultimo_info = time.time()
 
         time.sleep(0.02)
 
