@@ -28,6 +28,7 @@ memAltas = numpy.zeros((1, 2))
 # Variables
 bloque = 4096
 posicion = 0
+sonando = False
 
 gBajos = 1.0
 gMedios = 1.0
@@ -42,7 +43,7 @@ procesada = numpy.zeros(bloque)
 def procesar(salida, frames, tiempo, estado):
     global posicion, memBajas, memAltas, original, procesada
 
-    if posicion + frames > total:
+    if sonando == False or posicion + frames > total:
         salida.fill(0)
         return
 
@@ -81,6 +82,22 @@ def curva():
 
 # Ventana
 fig = matplotlib.pyplot.figure("Ecualizador", figsize=(10, 7.5))
+
+axTiempo = fig.add_axes([0.08, 0.945, 0.3, 0.04])
+axTiempo.axis("off")
+tiempo = axTiempo.text(0, 0.5, "", fontsize=12)
+
+axBarra = fig.add_axes([0.08, 0.90, 0.84, 0.04])
+axBarra.set_xlim(0, 1)
+axBarra.set_ylim(-1, 1)
+axBarra.axis("off")
+axBarra.plot([0, 1], [0, 0], color="lightgray", linewidth=4)
+lista = axBarra.plot([0, 0], [0, 0], color="red", linewidth=4)
+avance = lista[0]
+lista = axBarra.plot([0], [0], "o", color="red", markersize=12)
+puntito = lista[0]
+
+botonPlay = matplotlib.widgets.Button(fig.add_axes([0.45, 0.845, 0.1, 0.045]), "PLAY")
 
 axCurva = fig.add_axes([0.08, 0.54, 0.52, 0.25])
 axCurva.set_xscale("log")
@@ -124,16 +141,43 @@ def moverSliders(valor):
 
     lineaCurva.set_ydata(curva())
 
+def play(evento):
+    global sonando, posicion
+    if sonando == True:
+        sonando = False
+        botonPlay.label.set_text("PLAY")
+    else:
+        sonando = True
+        botonPlay.label.set_text("PAUSA")
+    if posicion + bloque > total:
+        posicion = 0
+
+def moverBarra(evento):
+    global posicion
+    if evento.inaxes == axBarra and evento.button == 1:
+        posicion = int(evento.xdata * (total - bloque))
+
 sliderBajos.on_changed(moverSliders)
 sliderMedios.on_changed(moverSliders)
 sliderAltos.on_changed(moverSliders)
 sliderVolumen.on_changed(moverSliders)
+botonPlay.on_clicked(play)
+fig.canvas.mpl_connect("button_press_event", moverBarra)
+fig.canvas.mpl_connect("motion_notify_event", moverBarra)
 
 # Actualizar pantalla
 def actualizar(n):
+    lugar = posicion / total
+    avance.set_xdata([0, lugar])
+    puntito.set_xdata([lugar])
+
+    segundos = int(posicion / fs)
+    duracion = int(total / fs)
+    tiempo.set_text("%02d:%02d / %02d:%02d" % (segundos / 60, segundos % 60, duracion / 60, duracion % 60))
+
     lineaOriginal.set_ydata(original)
     lineaProcesada.set_ydata(procesada)
-    return [lineaOriginal, lineaProcesada]
+    return [avance, puntito, tiempo, lineaOriginal, lineaProcesada]
 
 # Arrancar
 salidaAudio = sounddevice.OutputStream(samplerate=fs, channels=1, blocksize=bloque, callback=procesar, latency="high")
