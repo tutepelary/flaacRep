@@ -8,6 +8,7 @@ import sys
 import tty
 import glob
 import time
+import math
 import select
 import termios
 
@@ -30,6 +31,8 @@ C_VERDE  = (0,   190, 85)
 C_CYAN   = (0,   165, 185)
 C_GRIS   = (70,  70,  70)
 C_GRIS2  = (14,  14,  14)
+
+PASOS_MAX = 20
 
 # ─────────────────────────────────────────
 # FUENTES
@@ -60,6 +63,7 @@ estado = {
     "reproduciendo":    False,
     "scroll_albumes":   0,
     "scroll_canciones": 0,
+    "volumen":          14,
     "redibujar":        True,        # redibujo completo
     "fin_pista":        False,
     "salir":            False,
@@ -83,8 +87,15 @@ nombres_albumes = list(albumes.keys())
 # ─────────────────────────────────────────
 # AUDIO
 # ─────────────────────────────────────────
+def paso_a_volumen(paso):
+    if paso <= 0:
+        return 0
+    db = 20 * math.log10(paso / PASOS_MAX)
+    return round(max(0, (db + 40) / 40 * 100), 1)
+
 player = mpv.MPV(ao="alsa", audio_device=AUDIO_DEVICE,
                  gapless_audio=True, vid="no")
+player.volume = paso_a_volumen(estado["volumen"])
 
 @player.event_callback('end-file')
 def _end_file(evento):
@@ -94,6 +105,10 @@ def _end_file(evento):
         razon = ''
     if 'eof' in razon:
         estado["fin_pista"] = True
+
+def cambiar_volumen(delta):
+    estado["volumen"] = min(PASOS_MAX, max(0, estado["volumen"] + delta))
+    player.volume = paso_a_volumen(estado["volumen"])
 
 # ─────────────────────────────────────────
 # RENDER
@@ -188,6 +203,10 @@ def accion(a):
             estado["pantalla"] = "albumes"
             estado["redibujar"] = True
 
+    elif a == "vol+":
+        cambiar_volumen(+1)
+    elif a == "vol-":
+        cambiar_volumen(-1)
     elif a == "pausa" and estado["album_actual"]:
         pausa()
     elif a == "salir":
@@ -196,7 +215,7 @@ def accion(a):
 TECLAS = {
     'w': "arriba", 's': "abajo", '\n': "aceptar", '\r': "aceptar",
     'b': "atras",
-    ' ': "pausa", 'q': "salir",
+    '+': "vol+", '-': "vol-", ' ': "pausa", 'q': "salir",
 }
 
 def leer_teclado():
@@ -214,7 +233,7 @@ def main():
 
     init()
     fill(rgb(0, 0, 0))
-    print("Reproductor iniciado — W/S navegar, Enter aceptar, B volver, Espacio pausa, Q salir")
+    print("Reproductor iniciado — W/S navegar, Enter aceptar, B volver, +/- volumen, Espacio pausa, Q salir")
 
     while not estado["salir"]:
         # Auto avance al terminar la pista
