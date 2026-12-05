@@ -1,0 +1,33 @@
+# Entorno virtual de Python
+.venv/
+venv/
+
+# Archivos que genera Python al correr
+__pycache__/
+*.pyc
+
+# Musica (pesa mucho, no se sube)
+*.flac
+*.wav
+*.mp3
+*.ogg
+*.m4a
+*.aiff
+
+# Respaldos y temporales de KiCad
+*-backups/
+_restore_backup*/
+.history/
+fp-info-cache
+*.kicad_prl
+*.lck
+*.dsn
+*.ses
+
+# Basura de macOS y Windows
+.DS_Store
+__MACOSX/
+Thumbs.db
+
+# Editores
+.vscode/
